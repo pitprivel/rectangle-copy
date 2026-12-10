@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extName__",
   "short_name": "Rectangle Copy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzScnzXW6hAciA0yCMghMo7pqYgELPWOZhLVuD5qeQRVQZ489OlWh6YpoMgE5rkFDhDZ8b0WLyjdm91KF86WVvzkJaNO5imBsfSLAq933gXygy7/ErKVJgqMG7qEoTy7Csl7pZycAeeSdt8i/p8PnodOU8esp/AIA+b6S6d+nMrLzpo7BB/Jpa5KZFljKgb3TvHp7pW1SVIsHqZiU3NYn6w9GDQbNtwYAD6lZgQu4DdPoQNQOft7uaWDY3zlc3u56Bo3R2ViBkmYkH+YxIf43nq+8GaP7LcCDwisE7hln/bBjvOXjdrkA5AIKpF5W7nSHv4PkJahjdDsTtNO7zXNR7QIDAQAB",

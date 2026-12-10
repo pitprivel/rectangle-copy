@@ -5,6 +5,11 @@ export const DEFAULTS = {
   separator: 'tab', // 'tab' | 'spaces'
   toast: true,
   disabledSites: [], // klucze z siteKey()
+  // Kalkulator po zaznaczeniu jednej liczby (lib/calc.js).
+  calc: true, // pokazuj dymek z działaniami
+  calcAuto: false, // od razu kopiuj wynik pierwszego działania
+  calcPresets: ['+10%', '+23%', '-10%'],
+  calcDecimal: 'auto', // 'auto' | 'comma' | 'dot'
 };
 
 export async function loadSettings() {

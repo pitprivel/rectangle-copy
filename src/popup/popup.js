@@ -1,6 +1,7 @@
 // Okienko pod ikoną dodatku (i ta sama strona jako opcje w brave://extensions).
 import { loadSettings, saveSettings, siteKey } from '../lib/settings.js';
-import { t, applyI18n, modifierLabel, COFFEE_URL } from '../lib/i18n.js';
+import { t, applyI18n, modifierLabel, uiLang, COFFEE_URL } from '../lib/i18n.js';
+import { decimalSep, readPresets } from '../lib/calc.js';
 
 /* global __TEST__ */
 applyI18n();
@@ -83,4 +84,35 @@ Promise.all([loadSettings(), isPopup() ? tabSite() : Promise.resolve(null)]).the
     refresh();
   });
   $('toast').addEventListener('change', () => saveSettings({ toast: $('toast').checked }));
+
+  // Kalkulator.
+  for (const id of ['calc', 'calcAuto']) {
+    $(id).checked = s[id];
+    $(id).addEventListener('change', () => saveSettings({ [id]: $(id).checked }));
+  }
+  const dec = decimalSep(s.calcDecimal, uiLang()) === '.' ? 'dot' : 'comma';
+  for (const r of document.querySelectorAll('input[name="calcDecimal"]')) {
+    r.checked = r.value === dec;
+    r.addEventListener('change', () => r.checked && saveSettings({ calcDecimal: r.value }));
+  }
+  const presets = $('calcPresets');
+  presets.value = s.calcPresets.join('\n');
+  let timer = 0;
+  const showInvalid = (list) => {
+    const { bad } = readPresets(list);
+    $('calcInvalid').hidden = !bad.length;
+    $('calcInvalid').textContent = bad.length ? t('calcInvalid', bad.join(', ')) : '';
+  };
+  const savePresets = () => {
+    clearTimeout(timer);
+    const list = presets.value.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 20);
+    showInvalid(list);
+    saveSettings({ calcPresets: list });
+  };
+  presets.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(savePresets, 400);
+  });
+  presets.addEventListener('change', savePresets);
+  showInvalid(s.calcPresets);
 });

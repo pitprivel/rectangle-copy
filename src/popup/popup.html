@@ -32,6 +32,19 @@
     <label class="row"><input type="radio" name="separator" value="spaces"> <span data-i18n="sepSpaces"></span></label>
   </fieldset>
 
+  <fieldset>
+    <legend data-i18n="calcLegend">Calculator for numbers</legend>
+    <label class="row"><input type="checkbox" id="calc"> <span data-i18n="calcShow"></span></label>
+    <label class="row"><input type="checkbox" id="calcAuto"> <span data-i18n="calcAuto"></span></label>
+    <label class="stack"><span data-i18n="calcPresets"></span>
+      <textarea id="calcPresets" rows="3" spellcheck="false"></textarea></label>
+    <p class="hint bad" id="calcInvalid" hidden></p>
+    <p class="hint" data-i18n="calcHint"></p>
+    <p class="sub" data-i18n="calcDecimal"></p>
+    <label class="row"><input type="radio" name="calcDecimal" value="comma"> <span data-i18n="decComma"></span></label>
+    <label class="row"><input type="radio" name="calcDecimal" value="dot"> <span data-i18n="decDot"></span></label>
+  </fieldset>
+
   <label class="row"><input type="checkbox" id="toast"> <span data-i18n="toastOption"></span></label>
   <p class="hint" data-i18n="optionsHint"></p>
 

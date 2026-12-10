@@ -34,6 +34,11 @@ legend { padding: 0 4px; color: var(--muted); font-size: 12.5px; }
 .row { display: flex; gap: 8px; align-items: center; padding: 3px 0; cursor: pointer; }
 .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
 .disabled { opacity: 0.5; }
+.stack { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 0; }
+textarea { font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--fg); resize: vertical; }
+.hint.bad { color: #dc2626; }
+.sub { margin: 8px 0 2px; font-size: 13px; }
 footer { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }

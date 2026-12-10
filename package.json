@@ -1,6 +1,6 @@
 {
   "name": "rectangle-copy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Hold Alt and drag to select a rectangle (e.g. a single table column) and copy it as text - browser extension for Brave, Chrome, Edge and other Chromium browsers",

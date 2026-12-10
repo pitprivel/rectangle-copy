@@ -1,9 +1,10 @@
 // Zaznaczanie prostokątem: Alt + przeciągnięcie rysuje prostokąt, po puszczeniu myszy
 // zawartość trafia do schowka. W tabeli bierze całe komórki, poza tabelą – znaki w prostokącie.
 import { DEFAULTS, loadSettings, onSettingsChanged, modifierMatches, siteKey, isSiteDisabled } from './lib/settings.js';
-import { t, plural } from './lib/i18n.js';
+import { t, plural, uiLang } from './lib/i18n.js';
 import { buildGrid, pickBlock, blockRows, cleanCellText, formatRows } from './lib/table.js';
 import { inside, charsToText } from './lib/text.js';
+import { parseNumber, calculate, formatNumber, decimalSep, readPresets } from './lib/calc.js';
 
 /* global __TEST__ */
 const DRAG_THRESHOLD = 4; // px – mniejszy ruch to zwykłe kliknięcie
@@ -29,6 +30,9 @@ if (!globalThis.__rectSelectLoaded) {
   window.addEventListener('dragstart', (e) => session && e.preventDefault(), true);
   window.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('keypress', stopCalcKeys, true);
+  window.addEventListener('pointerdown', onFieldDown, true);
+  window.addEventListener('pointerup', onFieldUp, true);
   window.addEventListener('blur', () => cancel());
   // Okienko pod ikoną pyta, na jakiej stronie jest karta (bez uprawnienia do adresów kart).
   if (window === window.top) {
@@ -79,6 +83,11 @@ function selection(s) {
 // ---------- zdarzenia ----------
 
 function onMouseDown(e) {
+  if (calcState) {
+    // Kliknięcie w kalkulator nie dociera do strony; kliknięcie gdzie indziej go zamyka.
+    if (e.target === host) return e.stopImmediatePropagation();
+    closeCalc();
+  }
   if (!settings.enabled || isSiteDisabled(settings, SITE) || e.button !== 0 || session || !modifierMatches(e, settings.modifier)) return;
   const target = e.composedPath()[0];
   const el = target?.nodeType === 1 ? target : target?.parentElement;
@@ -110,7 +119,7 @@ function onMouseMove(e) {
 }
 
 function onMouseUp(e) {
-  if (!session) return;
+  if (!session) return stopCalcKeys(e);
   if (e.button !== 0) return;
   if (session.active) {
     e.preventDefault();
@@ -121,6 +130,12 @@ function onMouseUp(e) {
 }
 
 function onClick(e) {
+  if (calcState && e.target === host) {
+    e.stopImmediatePropagation();
+    const btn = shadow.elementFromPoint(e.clientX, e.clientY)?.closest('button');
+    if (btn) calcAction(btn);
+    return;
+  }
   if (performance.now() < suppressClickUntil) {
     suppressClickUntil = 0;
     e.preventDefault();
@@ -129,6 +144,20 @@ function onClick(e) {
 }
 
 function onKeyDown(e) {
+  if (calcState) {
+    if (e.target === host) {
+      // Klawisze w kalkulatorze nie uruchamiają skrótów strony (np. w Gmailu).
+      e.stopImmediatePropagation();
+      const focused = shadow.activeElement;
+      if (e.key === 'Escape') closeCalc();
+      else if (e.key === 'Enter' && focused?.localName === 'button') calcAction(focused);
+      else if (e.key === 'Enter') calcEnter();
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape') closeCalc();
+  }
   if (e.key === 'Escape' && session) {
     e.preventDefault();
     e.stopPropagation();
@@ -142,6 +171,11 @@ function onKeyUp(e) {
     e.preventDefault();
     e.stopPropagation();
   }
+  stopCalcKeys(e);
+}
+
+function stopCalcKeys(e) {
+  if (calcState && e.target === host) e.stopImmediatePropagation();
 }
 
 // ---------- przebieg zaznaczania ----------
@@ -274,9 +308,13 @@ function finish() {
     clearDrawing(0);
     return;
   }
-  const ok = copyText(text);
-  if (__TEST__) document.documentElement.dataset.rectSelectCopied = text;
-  toast(ok ? t('toastCopied', info) : t('toastFailed'), s.cur);
+  const num = (settings.calc || settings.calcAuto) && parseNumber(text);
+  if (num) finishNumber(num, text, s.cur);
+  else {
+    const ok = copyText(text);
+    if (__TEST__) document.documentElement.dataset.rectSelectCopied = text;
+    toast(ok ? t('toastCopied', info) : t('toastFailed'), s.cur);
+  }
   clearDrawing(250);
 }
 
@@ -334,7 +372,8 @@ function autoscroll(s) {
 
 // ---------- nakładka (Shadow DOM, nie zmienia strony) ----------
 
-let host = null, rectEl, boxLayer, toastEl, toastTimer, clearTimer;
+let host = null, shadow, rectEl, boxLayer, toastEl, toastTimer, clearTimer;
+let calcEl, calcSrc, calcStatus, calcBtns, calcIn, calcOut, calcState = null;
 const pool = [];
 
 function ensureOverlay() {
@@ -345,7 +384,8 @@ function ensureOverlay() {
   }
   host = document.createElement('rect-select-overlay');
   host.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; display: block; cursor: crosshair;';
-  const root = host.attachShadow({ mode: 'closed' });
+  // Zamknięty Shadow DOM: strona nie widzi nakładki (w teście otwarty, żeby dało się klikać).
+  const root = (shadow = host.attachShadow({ mode: __TEST__ ? 'open' : 'closed' }));
   root.innerHTML = `<style>
     :host { all: initial; }
     .rect { position: fixed; display: none; border: 1px dashed #2563eb; background: rgba(37, 99, 235, 0.06); box-sizing: border-box; }
@@ -353,10 +393,47 @@ function ensureOverlay() {
     .boxes div { position: fixed; background: rgba(37, 99, 235, 0.22); border-radius: 2px; }
     .toast { position: fixed; display: none; padding: 6px 10px; border-radius: 6px; background: rgba(17, 24, 39, 0.92); color: #fff;
       font: 13px/1.3 system-ui, "Segoe UI", sans-serif; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.25); transition: opacity 0.3s; }
-  </style><div class="boxes"></div><div class="rect"></div><div class="toast"></div>`;
+    [hidden] { display: none !important; }
+    .calc { position: fixed; pointer-events: auto; cursor: default; box-sizing: border-box; min-width: 230px; max-width: 360px;
+      padding: 8px 10px 10px; border-radius: 8px; background: rgba(17, 24, 39, 0.97); color: #f9fafb;
+      font: 13px/1.35 system-ui, "Segoe UI", sans-serif; box-shadow: 0 4px 18px rgba(0,0,0,.35); font-variant-numeric: tabular-nums; }
+    .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+    .src { font-size: 15px; font-weight: 600; white-space: nowrap; }
+    .status { flex: 1; min-width: 0; color: #86efac; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button { all: unset; cursor: pointer; }
+    button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+    .x { padding: 0 4px; color: #9ca3af; font-size: 17px; line-height: 1; }
+    .x:hover { color: #fff; }
+    .btns { display: flex; flex-wrap: wrap; gap: 4px; }
+    .btns button { padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,.1); white-space: nowrap; }
+    .btns button:hover { background: rgba(96,165,250,.35); }
+    .btns b { font-weight: 600; color: #93c5fd; }
+    .btns .orig b { font-weight: 400; color: #d1d5db; }
+    .btns .on { box-shadow: inset 0 0 0 1px #86efac; }
+    .row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+    .in { all: unset; flex: 1; min-width: 0; padding: 4px 8px; border-radius: 6px; cursor: text;
+      background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.25); }
+    .in::placeholder { color: #9ca3af; }
+    .in.bad { border-color: #f87171; }
+    .out { white-space: nowrap; }
+  </style><div class="boxes"></div><div class="rect"></div><div class="toast"></div>
+  <div class="calc" hidden>
+    <div class="head"><span class="src"></span><span class="status"></span><button type="button" class="x">×</button></div>
+    <div class="btns"></div>
+    <div class="row"><input class="in" autocomplete="off" spellcheck="false"><span class="out"></span></div>
+  </div>`;
   rectEl = root.querySelector('.rect');
   boxLayer = root.querySelector('.boxes');
   toastEl = root.querySelector('.toast');
+  calcEl = root.querySelector('.calc');
+  calcSrc = root.querySelector('.src');
+  calcStatus = root.querySelector('.status');
+  calcBtns = root.querySelector('.btns');
+  calcIn = root.querySelector('.in');
+  calcOut = root.querySelector('.out');
+  calcIn.placeholder = t('calcPlaceholder');
+  root.querySelector('.x').title = t('calcClose');
+  calcIn.addEventListener('input', onCalcInput);
   document.documentElement.appendChild(host);
 }
 
@@ -404,6 +481,143 @@ function toast(msg, at) {
     toastEl.style.opacity = '0';
     toastTimer = setTimeout(() => (toastEl.style.display = 'none'), 300);
   }, 1600);
+}
+
+// ---------- kalkulator na zaznaczonej liczbie ----------
+// Zaznaczono jedną liczbę: kopiujemy ją (albo od razu wynik pierwszego działania) i pokazujemy
+// dymek z gotowymi wynikami działań z ustawień oraz polem na własne działanie.
+
+const decSep = () => decimalSep(settings.calcDecimal, uiLang());
+
+// Liczba w polu formularza (np. kwota w polu tylko do odczytu, także w komponentach z Shadow DOM):
+// prostokąt w polach nie działa, więc Alt + kliknięcie (albo przeciągnięcie) bierze wartość pola –
+// zaznaczony fragment, jeśli sam jest liczbą, w przeciwnym razie całą wartość.
+let fieldPress = null;
+
+function fieldOf(e) {
+  const el = e.composedPath().find((n) => n.nodeType === 1);
+  if (!el || !/^(input|textarea)$/.test(el.localName)) return null;
+  return el.type === 'password' || el.type === 'hidden' ? null : el;
+}
+
+function onFieldDown(e) {
+  fieldPress = null;
+  if (!settings.enabled || isSiteDisabled(settings, SITE) || e.button !== 0 || !modifierMatches(e, settings.modifier)) return;
+  if (!settings.calc && !settings.calcAuto) return;
+  const el = fieldOf(e);
+  if (el) fieldPress = { el };
+}
+
+function fieldText(el) {
+  try {
+    const { selectionStart: a, selectionEnd: b, value } = el;
+    if (a != null && b > a && parseNumber(value.slice(a, b))) return value.slice(a, b);
+  } catch {
+    /* pola typu number nie mają zaznaczenia */
+  }
+  return el.value;
+}
+
+function onFieldUp(e) {
+  const p = fieldPress;
+  fieldPress = null;
+  if (!p || e.button !== 0 || session) return;
+  const text = fieldText(p.el);
+  const num = parseNumber(text);
+  if (!num) return;
+  suppressAltUntil = performance.now() + 2000;
+  finishNumber(num, text, { x: e.clientX, y: e.clientY });
+}
+
+function finishNumber(num, text, at) {
+  const dec = decSep();
+  const first = settings.calcAuto ? readPresets(settings.calcPresets).ok[0] : null;
+  const result = first ? calculate(num, first.ops, dec) : null;
+  const out = result || text.trim();
+  const ok = copyText(out);
+  if (__TEST__) document.documentElement.dataset.rectSelectCopied = out;
+  const msg = !ok ? t('toastFailed') : result ? t('toastCalc', result, formatNumber(num, dec), first.label) : t('toastCopied', out);
+  if (settings.calc) openCalc(num, at, msg, result ? first.label : null);
+  else toast(msg, at);
+}
+
+function openCalc(num, at, status, active) {
+  ensureOverlay();
+  clearTimeout(calcState?.timer);
+  const dec = decSep();
+  calcState = { num, dec, timer: 0 };
+  const items = readPresets(settings.calcPresets)
+    .ok.map((p) => ({ label: p.label, value: calculate(num, p.ops, dec) }))
+    .filter((b) => b.value);
+  items.push({ label: t('calcOriginal'), value: formatNumber(num, dec, false), orig: true });
+  calcBtns.replaceChildren(
+    ...items.map((b) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.dataset.value = b.value;
+      el.className = (b.orig ? 'orig' : '') + (b.label === active ? ' on' : '');
+      const label = document.createElement('b');
+      label.textContent = b.label;
+      el.append(label, ` ${b.value}`);
+      return el;
+    }),
+  );
+  calcSrc.textContent = formatNumber(num, dec);
+  calcIn.value = '';
+  onCalcInput();
+  setCalcStatus(status);
+  calcEl.hidden = false;
+  Object.assign(calcEl.style, { left: '0px', top: '0px' });
+  const w = calcEl.offsetWidth, h = calcEl.offsetHeight;
+  calcEl.style.left = `${Math.max(8, Math.min(at.x + 14, innerWidth - w - 8))}px`;
+  calcEl.style.top = `${Math.max(8, Math.min(at.y + 18, innerHeight - h - 8))}px`;
+  calcIn.focus({ preventScroll: true });
+}
+
+function setCalcStatus(msg) {
+  calcStatus.textContent = msg;
+  calcStatus.title = msg;
+  if (__TEST__) document.documentElement.dataset.rectSelectToast = msg;
+}
+
+function onCalcInput() {
+  const expr = calcIn.value.trim();
+  const v = expr && calcState ? calculate(calcState.num, expr, calcState.dec) : null;
+  calcOut.textContent = v ? `= ${v}` : expr ? '?' : '';
+  calcIn.classList.toggle('bad', !!expr && !v);
+}
+
+function calcAction(btn) {
+  if (btn.classList.contains('x')) return closeCalc();
+  if (btn.dataset.value) copyCalcResult(btn.dataset.value, btn);
+}
+
+// Enter: własne działanie z pola, a przy pustym polu – pierwszy przycisk.
+function calcEnter() {
+  const expr = calcIn.value.trim();
+  if (!expr) {
+    const first = calcBtns.querySelector('button');
+    return first && calcAction(first);
+  }
+  const v = calculate(calcState.num, expr, calcState.dec);
+  if (v) copyCalcResult(v, null);
+}
+
+function copyCalcResult(value, btn) {
+  const ok = copyText(value);
+  if (__TEST__) document.documentElement.dataset.rectSelectCopied = value;
+  for (const b of calcBtns.children) b.classList.toggle('on', b === btn);
+  setCalcStatus(ok ? t('calcCopied', value) : t('toastFailed'));
+  clearTimeout(calcState.timer);
+  if (ok) calcState.timer = setTimeout(closeCalc, 900);
+}
+
+function closeCalc() {
+  if (!calcState) return;
+  clearTimeout(calcState.timer);
+  calcState = null;
+  calcEl.hidden = true;
+  shadow.activeElement?.blur();
 }
 
 // ---------- schowek ----------

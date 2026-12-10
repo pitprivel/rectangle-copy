@@ -227,6 +227,129 @@ async function waitForWelcome(browser) {
       assert.equal(await drag(a.cx, a.cy, c3.cx, r2.cy), 'Chleb żytni  2  5,49 zł\nMleko        1');
     });
 
+    // ---------- kalkulator ----------
+    const calcInfo = () =>
+      page.evaluate(() => {
+        const r = document.querySelector('rect-select-overlay')?.shadowRoot;
+        const c = r?.querySelector('.calc');
+        if (!c || c.hidden) return null;
+        return { src: r.querySelector('.src').textContent, btns: [...r.querySelectorAll('.btns button')].map((b) => b.textContent), focus: r.activeElement?.className ?? null };
+      });
+    const copied = () => page.evaluate(() => document.documentElement.dataset.rectSelectCopied ?? null);
+    const dragAmount = async () => {
+      const a = await rect('#amount');
+      return drag(a.x - 4, a.y - 3, a.r + 4, a.b + 3);
+    };
+
+    await check('kalkulator: jedna liczba – kopiuje ją i pokazuje wyniki działań', async () => {
+      assert.equal(await dragAmount(), '123,30 zł');
+      assert.equal(await lastToast(), 'Skopiowano: 123,30 zł');
+      assert.deepEqual(await calcInfo(), { src: '123,30', btns: ['+10% 135,63', '+23% 151,66', '-10% 110,97', 'bez zmian 123,30'], focus: 'in' });
+    });
+
+    await check('kalkulator: Enter = pierwsze działanie, potem dymek znika', async () => {
+      await page.keyboard.press('Enter');
+      assert.equal(await copied(), '135,63');
+      assert.equal(await lastToast(), 'Skopiowano: 135,63');
+      await sleep(1100);
+      assert.equal(await calcInfo(), null);
+    });
+
+    await check('kalkulator: własne działanie; klawisze nie docierają do skrótów strony', async () => {
+      await dragAmount();
+      const before = await page.evaluate(() => window.pageKeys);
+      await page.keyboard.type('+15%');
+      await page.keyboard.press('Enter');
+      assert.equal(await copied(), '141,80');
+      assert.equal(await page.evaluate(() => window.pageKeys), before);
+    });
+
+    await check('kalkulator: kliknięcie przycisku „-10%” kopiuje wynik', async () => {
+      await dragAmount();
+      const b = await page.evaluate(() => {
+        const btn = [...document.querySelector('rect-select-overlay').shadowRoot.querySelectorAll('.btns button')][2];
+        const r = btn.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      await page.mouse.click(b.x, b.y);
+      assert.equal(await copied(), '110,97');
+      assert.equal(await page.evaluate(() => location.hash), '', 'kliknięcie dotarło do strony');
+    });
+
+    await check('kalkulator: Esc i kliknięcie obok zamykają dymek', async () => {
+      await dragAmount();
+      await page.keyboard.press('Escape');
+      assert.equal(await calcInfo(), null);
+      await dragAmount();
+      await page.mouse.click(5, 5);
+      assert.equal(await calcInfo(), null);
+    });
+
+    await check('kalkulator: komórka tabeli z ceną', async () => {
+      const c = await rect('#t1 tbody tr:nth-child(4) td:nth-child(3)');
+      assert.equal(await drag(c.cx - 5, c.cy, c.cx + 5, c.cy + 2), '8,99 zł');
+      await page.keyboard.press('Enter');
+      assert.equal(await copied(), '9,89');
+      await page.keyboard.press('Escape');
+    });
+
+    await check('kalkulator: „od razu kopiuj wynik”, kropka dziesiętna, własne działania', async () => {
+      await setSettings(browser, { calcAuto: true, calcDecimal: 'dot', calcPresets: ['+12,5%', '+1'] });
+      await page.bringToFront();
+      assert.equal(await dragAmount(), '138.71');
+      assert.equal(await lastToast(), 'Skopiowano: 138.71 (123.30 +12,5%)');
+      assert.deepEqual((await calcInfo()).btns, ['+12,5% 138.71', '+1 124.30', 'bez zmian 123.30']);
+      await page.keyboard.press('Escape');
+      await setSettings(browser, { calc: false });
+      await page.bringToFront();
+      assert.equal(await dragAmount(), '138.71');
+      assert.equal(await calcInfo(), null);
+      await setSettings(browser, { calc: true, calcAuto: false, calcDecimal: 'auto', calcPresets: ['+10%', '+23%', '-10%'] });
+    });
+
+    await check('kalkulator: Alt + kliknięcie na polu tylko do odczytu w Shadow DOM', async () => {
+      await page.bringToFront();
+      const f = await rect('#xfield');
+      assert.equal(await drag(f.x + 10, f.cy, f.x + 10, f.cy), '1 234,50');
+      assert.deepEqual((await calcInfo()).btns, ['+10% 1357,95', '+23% 1518,44', '-10% 1111,05', 'bez zmian 1234,50']);
+      await page.keyboard.press('Enter');
+      assert.equal(await copied(), '1357,95');
+      await page.keyboard.press('Escape');
+    });
+
+    await check('kalkulator: pole z hasłem jest pomijane', async () => {
+      const f = await rect('#pass');
+      assert.equal(await drag(f.cx, f.cy, f.cx, f.cy), null);
+      assert.equal(await calcInfo(), null);
+    });
+
+    await check('kalkulator: tekst, który nie jest jedną liczbą – zwykłe kopiowanie', async () => {
+      await page.bringToFront();
+      const c = await rect('#cols div:nth-child(2)');
+      await drag(c.x - 5, c.y - 5, c.r + 5, c.b + 5);
+      assert.equal(await calcInfo(), null);
+    });
+
+    await check('okienko: działania i błędne wpisy', async () => {
+      const opt = await browser.newPage();
+      await opt.goto(`chrome-extension://${EXT_ID}/popup/popup.html`);
+      assert.equal(await opt.$eval('#calcPresets', (t) => t.value), '+10%\n+23%\n-10%');
+      assert.equal(await opt.$eval('input[name="calcDecimal"][value="comma"]', (r) => r.checked), true);
+      await opt.click('#calcPresets', { clickCount: 3 });
+      await opt.evaluate(() => (document.getElementById('calcPresets').value = ''));
+      await opt.type('#calcPresets', '+8%\nmarża');
+      await sleep(600);
+      assert.equal(await opt.$eval('#calcInvalid', (p) => (p.hidden ? null : p.textContent)), 'Nie rozumiem: marża');
+      assert.deepEqual(await opt.evaluate(async () => (await chrome.storage.sync.get('calcPresets')).calcPresets), ['+8%', 'marża']);
+      await opt.close();
+      await page.bringToFront();
+      await dragAmount();
+      assert.deepEqual((await calcInfo()).btns, ['+8% 133,16', 'bez zmian 123,30']);
+      await page.keyboard.press('Escape');
+      await setSettings(browser, { calcPresets: ['+10%', '+23%', '-10%'] });
+      await page.bringToFront();
+    });
+
     await check('wyłączone na tej stronie – nic nie kopiuje; po włączeniu znów działa', async () => {
       const c = await rect('#cols div:nth-child(2)');
       await setSettings(browser, { disabledSites: ['localhost'] });

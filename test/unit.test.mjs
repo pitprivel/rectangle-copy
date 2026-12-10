@@ -5,6 +5,7 @@ import { charsToText } from '../src/lib/text.js';
 import fs from 'node:fs';
 import { modifierMatches, siteKey, isSiteDisabled, DEFAULTS } from '../src/lib/settings.js';
 import { pluralMsg } from '../src/lib/i18n.js';
+import { parseNumber, parseExpr, calculate, formatNumber, decimalSep, readPresets } from '../src/lib/calc.js';
 import { toChromeMessages, makeGetMessage } from '../scripts/locales.mjs';
 
 // Tabela 3 kolumny x 4 wiersze, komórki 100x20, wiersz 2 ma colspan=2 na początku,
@@ -92,6 +93,50 @@ assert.equal(siteKey('brave://extensions'), null);
 assert.equal(siteKey('nie adres'), null);
 assert.ok(isSiteDisabled({ ...DEFAULTS, disabledSites: ['example.com'] }, 'example.com'));
 assert.ok(!isSiteDisabled({ ...DEFAULTS, disabledSites: ['example.com'] }, null));
+
+// ---------- kalkulator ----------
+const num = (s) => { const v = parseNumber(s); return v && formatNumber(v, ',', false); };
+assert.equal(num('123,30'), '123,30');
+assert.equal(num('123.30'), '123,30');
+assert.equal(num('123,3'), '123,30');
+assert.equal(num('1 234,56'), '1234,56');
+assert.equal(num('1\u00a0234,56 zł'), '1234,56');
+assert.equal(num('1.234,56'), '1234,56');
+assert.equal(num('$1,234.56'), '1234,56');
+assert.equal(num('1.234.567'), '1234567');
+assert.equal(num('PLN 99'), '99');
+assert.equal(num('-1,00 zł'), '-1,00');
+assert.equal(num('€ −5'), '-5');
+assert.equal(num('6,789'), '6,789'); // jeden separator = zawsze dziesiętny
+for (const bad of ['', 'abc', '12 30', '1,234,56', '2026-12-10', '10%', '12,30 zł / szt.', '3 x 4', '1.234 56']) {
+  assert.equal(parseNumber(bad), null, `"${bad}" nie powinno być liczbą`);
+}
+assert.equal(formatNumber(parseNumber('1234567,5')), '1\u202f234\u202f567,50');
+
+const v = parseNumber('123,30');
+assert.equal(calculate(v, '+10%'), '135,63');
+assert.equal(calculate(v, '+10%', '.'), '135.63');
+assert.equal(calculate(v, '+23%'), '151,66'); // 151,659 -> w górę
+assert.equal(calculate(v, '-10%'), '110,97');
+assert.equal(calculate(v, '+ 10 %'), '135,63');
+assert.equal(calculate(v, '15%'), '141,80');
+assert.equal(calculate(v, '+5'), '128,30');
+assert.equal(calculate(v, '-5,5'), '117,80');
+assert.equal(calculate(v, '*1,1'), '135,63');
+assert.equal(calculate(v, '×2'), '246,60');
+assert.equal(calculate(v, '/3'), '41,10');
+assert.equal(calculate(v, '+10% +5'), '140,63');
+assert.equal(calculate(parseNumber('0,05'), '/2'), '0,03'); // połówka grosza w górę
+assert.equal(calculate(parseNumber('-0,05'), '/2'), '-0,03');
+assert.equal(calculate(parseNumber('8,99 zł'), '+10%'), '9,89');
+assert.equal(calculate(parseNumber('1 234,56'), '+10%'), '1358,02');
+for (const bad of ['', '15', '+', 'abc', '+10%%', '/0', '+10 abc']) assert.equal(calculate(v, bad), null, `"${bad}"`);
+assert.equal(parseExpr('+10% +5').length, 2);
+assert.equal(decimalSep('auto', 'pl'), ',');
+assert.equal(decimalSep('auto', 'en-US'), '.');
+assert.equal(decimalSep('dot', 'pl'), '.');
+assert.deepEqual(readPresets(['+10%', ' ', 'zle', '-5'], 6), { ok: [{ label: '+10%', ops: parseExpr('+10%') }, { label: '-5', ops: parseExpr('-5') }], bad: ['zle'] });
+assert.ok(readPresets(DEFAULTS.calcPresets).ok.length === DEFAULTS.calcPresets.length);
 
 // ---------- tłumaczenia ----------
 const LANGS = ['pl', 'en', 'de', 'fr', 'it', 'uk', 'es'];

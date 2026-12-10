@@ -50,11 +50,26 @@
     <div>Trzecia kolumna</div>
   </div>
 
+  <h2>Faktura</h2>
+  <p>Do zapłaty: <span id="amount">123,30 zł</span> &nbsp; <a href="#zle">skrót strony</a></p>
+  <!-- Jak w aplikacjach Ionic/Stencil: kwota w polu tylko do odczytu wewnątrz komponentu z Shadow DOM. -->
+  <p>Netto: <x-input id="xfield" value="1 234,50"></x-input> &nbsp; Hasło: <input id="pass" type="password" value="12345"></p>
+  <script>
+    customElements.define('x-input', class extends HTMLElement {
+      connectedCallback() {
+        this.attachShadow({ mode: 'open' }).innerHTML = `<input readonly value="${this.getAttribute('value')}" style="border:0;font:inherit;width:90px">`;
+      }
+    });
+  </script>
+
   <h2>Tabela w przewijanym kontenerze</h2>
   <div id="scroller">
     <table id="t2"><tbody></tbody></table>
   </div>
   <script>
+    // Skróty klawiszowe strony (jak w Gmailu) – nie powinny widzieć pisania w kalkulatorze.
+    window.pageKeys = 0;
+    document.addEventListener('keydown', () => window.pageKeys++);
     const tb = document.querySelector('#t2 tbody');
     for (let i = 1; i <= 60; i++) {
       tb.insertAdjacentHTML('beforeend', `<tr><td>Wiersz ${i}</td><td>Kod-${String(i).padStart(3, '0')}</td><td>${i * 10} szt.</td></tr>`);
