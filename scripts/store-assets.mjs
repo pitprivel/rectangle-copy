@@ -1,5 +1,5 @@
 // Grafiki do Chrome Web Store, robione prawdziwym dodatkiem (dist-test) w Brave, osobno dla każdego języka:
-//   store/out/<lang>/1-table.jpg … 4-settings.jpg  – zrzuty 1280×800 (JPEG, bez kanału alfa – wymóg sklepu)
+//   store/out/<lang>/1-table.jpg … 5-calculator.jpg – zrzuty 1280×800 (JPEG, bez kanału alfa – wymóg sklepu)
 //   store/out/<lang>/promo-440x280.jpg             – mały baner promocyjny
 //   store/out/icon-128.png                         – ikona sklepu (grafika 96 px + 16 px przezroczystego marginesu)
 // Dodatkowo docs/screenshot-1.jpg i -2.jpg (EN) do README i strony projektu.
@@ -147,6 +147,13 @@ for (const lang of langs.length ? langs : ALL) {
     await p3.mouse.up();
     await p3.keyboard.up('Alt');
 
+    // Działania kalkulatora z VAT danego kraju (widać je na zrzutach 4 i 5).
+    const L = JSON.parse(fs.readFileSync(path.join(root, 'store/listing', `${lang}.json`), 'utf8'));
+    const cfg = await browser.newPage();
+    await cfg.goto(`chrome-extension://${EXT_ID}/popup/popup.html`);
+    await cfg.evaluate((presets) => chrome.storage.sync.set({ calcPresets: presets }), L.calcPresets);
+    await cfg.close();
+
     // 4: okienko pod ikoną dodatku dla karty example.com, powiększone na scenie.
     const p4 = await scene(browser, lang, 4);
     await p4.bringToFront();
@@ -154,26 +161,53 @@ for (const lang of langs.length ? langs : ALL) {
     await pop.goto(`chrome-extension://${EXT_ID}/popup/popup.html`);
     await p4.bringToFront();
     const tabId = await pop.evaluate(async () => (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0].id);
-    await pop.setViewport({ width: 360, height: 600, deviceScaleFactor: 2 });
+    await pop.setViewport({ width: 360, height: 1000, deviceScaleFactor: 2 });
     await pop.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
     await pop.goto(`chrome-extension://${EXT_ID}/popup/popup.html?testTab=${tabId}`);
     await pop.bringToFront();
     await pop.waitForFunction(() => !document.getElementById('site').hidden, { polling: 100, timeout: 5000 });
     const label = await pop.$eval('#siteLabel', (l) => l.textContent);
     if (!label.includes('example.com')) throw new Error(`${lang}: okienko pokazuje „${label}”`);
-    const popPng = path.join(dir, '_popup.png');
-    const body = await pop.$('body');
-    await body.screenshot({ path: popPng });
+    // Okienko jest wysokie – dwa wycinki obok siebie: góra (klawisz, kolumny) i sekcja kalkulatora.
+    const crop = async (file, from, to, pad = 0) => {
+      const y0 = await pop.$eval(from, (e) => e.getBoundingClientRect().top);
+      const y1 = await pop.$eval(to, (e) => e.getBoundingClientRect().bottom);
+      await pop.screenshot({ path: file, clip: { x: 0, y: Math.max(0, y0 - pad), width: 360, height: y1 - y0 + 2 * pad + 4 }, captureBeyondViewport: true });
+    };
+    const pngs = [path.join(dir, '_popup-1.png'), path.join(dir, '_popup-2.png')];
+    await crop(pngs[0], 'body', 'fieldset:nth-of-type(2)', 3);
+    await crop(pngs[1], 'fieldset:nth-of-type(3)', 'fieldset:nth-of-type(3)', 7);
     await pop.close();
     await p4.bringToFront();
-    await p4.evaluate((src) => new Promise((ok) => {
-      const img = document.getElementById('popupImg');
+    await p4.evaluate((srcs) => Promise.all(srcs.map((src, i) => new Promise((ok) => {
+      const img = document.getElementById(i ? 'popupImg2' : 'popupImg');
       img.onload = ok;
       img.src = src;
-    }), `/store/out/${lang}/_popup.png`);
+    }))), [`/store/out/${lang}/_popup-1.png`, `/store/out/${lang}/_popup-2.png`]);
     await sleep(100);
     await jpg(p4, path.join(dir, '4-settings.jpg'));
-    fs.rmSync(popPng);
+    for (const f of pngs) fs.rmSync(f);
+
+    // 5: kalkulator – zaznaczona jedna cena, wynik pierwszego działania od razu w schowku.
+    const cfg5 = await browser.newPage();
+    await cfg5.goto(`chrome-extension://${EXT_ID}/popup/popup.html`);
+    await cfg5.evaluate(() => chrome.storage.sync.set({ calcAuto: true }));
+    await cfg5.close();
+    const p5 = await scene(browser, lang, 5);
+    await p5.bringToFront();
+    const cell = await box(p5, '#t tbody tr:nth-child(6) td:nth-child(4)');
+    await p5.keyboard.down('Alt');
+    await p5.mouse.move(cell.x + 10, cell.y + 8);
+    await p5.mouse.down();
+    await p5.mouse.move(cell.r - 10, cell.b - 8, { steps: 8 });
+    await p5.mouse.up();
+    await p5.keyboard.up('Alt');
+    await p5.evaluate((x, y) => window.showCursor(x, y), cell.r - 10, cell.b - 8);
+    await sleep(400);
+    const result = await p5.evaluate(() => document.documentElement.dataset.rectSelectCopied);
+    const want = (L.prices[5] * 1.1).toFixed(2);
+    if (result?.replace(',', '.') !== want) throw new Error(`${lang}: kalkulator skopiował „${result}”, oczekiwano ${want}`);
+    await jpg(p5, path.join(dir, '5-calculator.jpg'));
 
     // Baner 440×280.
     const promo = await browser.newPage();

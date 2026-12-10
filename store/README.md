@@ -8,6 +8,7 @@ store/out/<język>/1-table.jpg         zrzuty 1280×800
 store/out/<język>/2-copied.jpg
 store/out/<język>/3-text.jpg
 store/out/<język>/4-settings.jpg
+store/out/<język>/5-calculator.jpg
 store/out/<język>/promo-440x280.jpg   mały baner promocyjny
 store/out/<język>/description.txt     pełny opis do wklejenia
 store/out/<język>/name-and-summary.txt  nazwa i krótki opis (tylko do wglądu – biorą się z manifestu)
@@ -38,7 +39,7 @@ Na górze jest wybór języka – **dla każdego z 7 języków** wypełnij:
 | Pole | Co wpisać |
 |---|---|
 | Description | zawartość `store/out/<język>/description.txt` |
-| Screenshots | `1-table.jpg`, `2-copied.jpg`, `3-text.jpg`, `4-settings.jpg` z `store/out/<język>/` (w tej kolejności) |
+| Screenshots | `1-table.jpg`, `2-copied.jpg`, `5-calculator.jpg`, `3-text.jpg`, `4-settings.jpg` z `store/out/<język>/` (w tej kolejności – kalkulator jako trzeci, bo to nowość) |
 | Small promo tile (440×280) | `store/out/<język>/promo-440x280.jpg` |
 
 Pola wspólne (wystarczy raz):

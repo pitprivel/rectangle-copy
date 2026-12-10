@@ -1,4 +1,4 @@
-// Scena do zrzutów ekranu sklepu: ?lang=pl&shot=1..4[&img=ścieżka zrzutu okienka]
+// Scena do zrzutów ekranu sklepu: ?lang=pl&shot=1..5[&img=ścieżka zrzutu okienka]
 const q = new URLSearchParams(location.search);
 const lang = q.get('lang') || 'en';
 
@@ -29,7 +29,7 @@ window.sceneReady = fetch(`../listing/${lang}.json`)
       const [cap, sub] = L.captions[n - 1];
       document.getElementById('cap').textContent = cap;
       document.getElementById('sub').textContent = sub;
-      document.getElementById('stage-table').hidden = !(n === 1 || n === 2);
+      document.getElementById('stage-table').hidden = !(n === 1 || n === 2 || n === 5);
       document.getElementById('stage-text').hidden = n !== 3;
       document.getElementById('stage-popup').hidden = n !== 4;
     };
