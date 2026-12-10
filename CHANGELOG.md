@@ -4,6 +4,14 @@ All notable changes to Rectangle Copy are documented here.
 The project follows [Semantic Versioning](https://semver.org/): **patch** (1.0.x) for bug fixes,
 **minor** (1.x.0) for new features and languages, **major** (x.0.0) for changes in how the extension works.
 
+## [1.1.0] – 2026-12-10
+
+### Added
+- **Calculator for a single number:** select one number (e.g. a price from an invoice – `123,30`, `123.30`, `1 234,56 zł`, `$1,234.56`) and a small calculator shows the results of your operations (e.g. `+10%` markup, `+23%` VAT, `-5%` discount, `+5`, `*1.1`). Click one, press **Enter** for the first one, or type your own operation – the result, rounded to 0.01, is copied to the clipboard.
+- Works on form fields too, including read-only ones: **Alt + click** the field with the amount. Password fields are never read.
+- Settings: list of operations (the first one is the default), “copy the result of the first operation right away”, comma or point as the decimal separator, turning the calculator off.
+- Exact decimal arithmetic (no floating-point errors), commercial rounding.
+
 ## [1.0.0] – 2026-11-18
 
 First public release.
